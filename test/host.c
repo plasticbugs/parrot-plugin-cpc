@@ -126,6 +126,9 @@ static void on_out(uint16_t port, uint8_t v) { fprintf(iof, "%.2f %04X %02X\n", 
 // A state of MAME's (the work folder's trace.lua), taken as an interrupt's
 // first instruction is fetched: the CRTC's place is worked out from that,
 // k interrupts after the vertical sync's.
+#ifndef CPC_VS_HSYNCS
+#define CPC_VS_HSYNCS 2
+#endif
 static void state_load(const char *path, int k, int j) {
     long n;
     uint8_t *p = load(path, &n), *q = p;
@@ -155,22 +158,23 @@ static void state_load(const char *path, int k, int j) {
     cpc_banks();
     // the line: k * 52 + 2 syncs after the vertical sync's line began
     const int rl = cpc.cr[9] + 1, rows = cpc.cr[4] + 1;
-    int line = cpc.cr[7] * rl + 1 + k * 52, row = line / rl;
-    if (cpc.cr[7] * rl + 1 + k * 52 >= rows * rl + cpc.cr[5]) line -= rows * rl + cpc.cr[5], row = line / rl;
+    int line = cpc.cr[7] * rl + CPC_VS_HSYNCS - 1 + k * 52, row = line / rl;
+    if (cpc.cr[7] * rl + CPC_VS_HSYNCS - 1 + k * 52 >= rows * rl + cpc.cr[5]) line -= rows * rl + cpc.cr[5], row = line / rl;
     cpc.vcc = (uint8_t)row;
     cpc.vlc = (uint8_t)(line % rl);
     cpc.vde = cpc.vcc < cpc.cr[6];
     cpc.vs_done = cpc.vcc == cpc.cr[7];
-    cpc.vs = k == 0 ? (uint8_t)((cpc.cr[3] >> 4 ? cpc.cr[3] >> 4 : 16) - 1) : 0;
+    cpc.vs = k == 0 ? (uint8_t)((cpc.cr[3] >> 4 ? cpc.cr[3] >> 4 : 16) - (CPC_VS_HSYNCS - 1)) : 0;
     cpc.ma_row = (uint16_t)(((cpc.cr[12] << 8 | cpc.cr[13]) + (cpc.vde ? cpc.vcc * cpc.cr[1] : 0)) & 0x3FFF);
     cpc.gac = 0;
     cpc.vs_wait = 0;
     cpc.t = 100000;
     cpc.ay.tick = cpc.t >> 3;
     cpc_events();
-    cpc.line_t = cpc.t - 4 - (uint64_t)j - cpc.hs_at;
+    cpc.line_t = cpc.t - 4 - (uint64_t)j - cpc.hs_at - (cpc.cr[3] & 15);
     cpc.hs_t = cpc.line_t + cpc.hs_at;
     cpc.phase = 1;
+    cpc.int_at = ~(uint64_t)0;
     cpcz80_set_irq(z, 0);
 }
 

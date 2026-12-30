@@ -671,16 +671,18 @@ static NOINLINE HOT int prefixed(cpcz80_t *z, uint8_t op) {
 // end of the microsecond waits for one more instruction. Here: did the
 // last one end so?
 static bool short_end(const cpcz80_t *z) {
-    const int op = rd(z, z->from), b = rd(z, (uint16_t)(z->from + 1));
+    int op = rd(z, z->from), b = rd(z, (uint16_t)(z->from + 1));
     const bool on = PC == (uint16_t)(z->from + (op == 0x10 || op == 0x18 || (op & 0xE7) == 0x20 ? 2 : 1));   // (a jump or return not taken)
     switch (op) {
     case 0xCB: return (b & 7) == 6 && (b & 0xC0) != 0x40;
     case 0xED:
-        if (b >= 0x40 && b < 0x80) return (b & 7) == 2 || (b & 7) == 3 || (b & 7) == 5 || (b & 7) == 7;
+        if (b >= 0x40 && b < 0x80) return (b & 7) < 4 || (b & 7) == 5 || (b & 7) == 7;
         return b >= 0xA0 && b != 0xA1 && b != 0xA9 && b != 0xA3 && b != 0xAB;
     case 0xDD: case 0xFD:
         if (b == 0xCB) return (rd(z, (uint16_t)(z->from + 3)) & 0xC0) != 0x40;
-        return b != 0xE9;
+        op = b;                             // (as the one without the prefix)
+        if (op == 0xE9) return false;
+        break;
     case 0x10: case 0x18: case 0x20: case 0x28: case 0x30: case 0x38: return on;
     case 0xD3: case 0xDB: case 0xE9: case 0xEB: case 0xF3: case 0xFB: case 0xD9: return false;
     default: break;
@@ -749,6 +751,7 @@ HOT int cpcz80_run(cpcz80_t *z, int cycles) {
     int done = 0;
     z->stop = 0;
     z->attn = 1;                            // (the interrupt line may have changed since the last slice)
+    z->edge = 0;
     while (done < cycles) {
         z->at = done;
         if (__builtin_expect(z->attn, 0)) {

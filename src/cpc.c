@@ -99,6 +99,13 @@ CPC_HOT void cpc_events(void) {
     cpc.line_end = (uint16_t)(cpc.cr[0] + 1);
 }
 
+// The interrupts' count starts again at the second horizontal sync after a
+// vertical sync begins, as the CPC's documents say (MAME waits for a third:
+// test/host.sh -DCPC_VS_HSYNCS=3 compares with it).
+#ifndef CPC_VS_HSYNCS
+#define CPC_VS_HSYNCS 2
+#endif
+
 static CPC_HOT void vsync_check(void) {
     if (cpc.vcc != cpc.cr[7]) {
         cpc.vs_done = false;
@@ -107,7 +114,7 @@ static CPC_HOT void vsync_check(void) {
     if (cpc.vs_done || cpc.vs) return;
     cpc.vs_done = true;
     cpc.vs = cpc.cr[3] >> 4 ? cpc.cr[3] >> 4 : 16;
-    cpc.vs_wait = 2;
+    cpc.vs_wait = CPC_VS_HSYNCS;
     cpc.frames++;
     cpcvid_vsync();
 }
@@ -163,7 +170,10 @@ static CPC_HOT void line_next(void) {
 }
 
 // ---- the gate array ------------------------------------------------------------------------
-static CPC_HOT void irq_raise(void) { cpcz80_set_irq(&cpc.z, 1); }
+#define NEVER (~(uint64_t)0)
+
+// (at the end of the horizontal sync that this is called at the start of)
+static CPC_HOT void irq_raise(void) { cpc.int_at = cpc.hs_t + (cpc.cr[3] & 15); }
 
 static CPC_HOT uint8_t int_ack(cpcz80_t *z) {
     cpc.gac &= 0x1F;
@@ -177,6 +187,7 @@ static CPC_HOT void hsync(void) {
     cpcvid_hsync();
     cpc.hs_t = cpc.line_t + cpc.hs_at;
     cpc.mode = cpc.rmr & 3;
+    if (!(cpc.cr[3] & 15)) return;
     if (++cpc.gac >= 52) {
         cpc.gac = 0;
         irq_raise();
@@ -202,6 +213,7 @@ static CPC_HOT void ga_w(uint8_t v) {
     case 2:
         if (v & 0x10) {
             cpc.gac = 0;
+            cpc.int_at = NEVER;
             cpcz80_set_irq(&cpc.z, 0);
         }
         cpc.rmr = v;
@@ -218,8 +230,30 @@ static CPC_HOT void ga_w(uint8_t v) {
 
 // ---- the ports ---------------------------------------------------------------------------
 // Each chip answers when one address line is low, so one OUT can reach two.
+// ---- the line's events -------------------------------------------------------------------
+static inline uint64_t next_event(void) {
+    const uint64_t ev = cpc.line_t + (cpc.phase == 0 && cpc.hs_at < cpc.line_end ? cpc.hs_at : cpc.line_end);
+    return cpc.int_at < ev ? cpc.int_at : ev;
+}
+
+static CPC_HOT void events_to(uint64_t t) {
+    for (uint64_t ev; (ev = next_event()) <= t;) {
+        if (ev == cpc.int_at) {
+            cpc.int_at = NEVER;
+            cpcz80_set_irq(&cpc.z, 1);
+        } else if (cpc.phase == 0 && cpc.hs_at < cpc.line_end) {
+            hsync();
+            cpc.phase = 1;
+        } else {
+            line_next();
+            cpc.phase = 0;
+        }
+    }
+}
+
 static CPC_HOT uint8_t port_in(cpcz80_t *z, uint16_t a) {
-    (void)z;
+    z->at += 2;                                                 // (read in the third microsecond)
+    events_to(cpc_now());                                       // (a sync that came since it began)
     if (!(a & 0x4000)) {
         if ((a & 0x0300) == 0x0300) return cpc.cr_sel >= 12 && cpc.cr_sel < 18 ? cpc.cr[cpc.cr_sel] : 0;
         return 0xFF;
@@ -231,6 +265,7 @@ static CPC_HOT uint8_t port_in(cpcz80_t *z, uint16_t a) {
 
 static CPC_HOT void port_out(cpcz80_t *z, uint16_t a, uint8_t v) {
     z->at += 3;                                                 // (the write comes near the instruction's end)
+    events_to(cpc_now());
 #ifdef CPC_HOST_PICTURE
     if (cpc_host_out) cpc_host_out(a, v);
 #endif
@@ -257,25 +292,13 @@ static CPC_HOT void port_out(cpcz80_t *z, uint16_t a, uint8_t v) {
 // ---- running -----------------------------------------------------------------------------
 CPC_HOT void cpc_run_to(uint64_t until) {
     while (cpc.t < until) {
-        // the next event of this line
-        const uint64_t ev = cpc.line_t + (cpc.phase == 0 && cpc.hs_at < cpc.line_end ? cpc.hs_at : cpc.line_end);
-        const uint64_t to = ev < until ? ev : until;
+        const uint64_t ev = next_event(), to = ev < until ? ev : until;
         if (to > cpc.t) {
             const int n = cpcz80_run(&cpc.z, (int)(to - cpc.t));
             cpc.t += (uint64_t)n;
             cpc.z.at = 0;
         }
-        for (;;) {
-            if (cpc.phase == 0 && cpc.hs_at < cpc.line_end) {
-                if (cpc.t < cpc.line_t + cpc.hs_at) break;
-                hsync();
-                cpc.phase = 1;
-            } else {
-                if (cpc.t < cpc.line_t + cpc.line_end) break;
-                line_next();
-                cpc.phase = 0;
-            }
-        }
+        events_to(cpc.t);
     }
 }
 
@@ -288,6 +311,7 @@ void cpc_key(int k, bool down) {
 void cpc_keys_up(void) { memset(cpc.keys, 0xFF, sizeof cpc.keys); }
 
 void cpc_reset(void) {
+    cpc.int_at = NEVER;
     cpcz80_reset(&cpc.z);
     cpc.rmr = 0;
     cpc.ram_cfg = 0;

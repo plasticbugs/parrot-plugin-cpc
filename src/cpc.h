@@ -61,6 +61,7 @@ typedef struct {
     bool vs_done;                       // (this row has had its sync)
     uint16_t ma_row;                    // the row's first address
     uint64_t line_t;                    // when this line began
+    uint64_t int_at;                    // the gate array's next interrupt, when it has one due
     uint8_t phase;                      // which event comes next
     uint16_t hs_at, line_end;           // this line's events, from line_t
     uint64_t hs_t;                      // when the last horizontal sync began
