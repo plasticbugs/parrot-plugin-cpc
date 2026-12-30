@@ -87,8 +87,8 @@ void cpcsnd_frame(void) {
 bool cpcsnd_busy(void) { return busy > 0; }
 
 // ---- as the console's own tones --------------------------------------------------------------
-// The AY's volumes (about 3 dB a step) on the console's 2 dB ones
-static const uint8_t ATT[16] = {15, 15, 15, 15, 14, 13, 12, 10, 9, 8, 7, 5, 4, 3, 1, 0};
+// The AY's volumes (about 3 dB a step) on the console's 2 dB ones, 2 dB under the top: as loud as a cartridge
+static const uint8_t ATT[16] = {15, 15, 15, 15, 15, 14, 13, 11, 10, 9, 8, 6, 5, 4, 2, 1};
 
 int cpcsnd_tones(uint8_t *psg) {
     static uint32_t env_seen;
@@ -156,7 +156,7 @@ int cpcsnd_tones(uint8_t *psg) {
     int na = 15;
     if (bass >= 0) {
         reg = 3;
-        na = att[bass] > 1 ? att[bass] - 2 : 0;         // (a thin pulse: a little louder)
+        na = att[bass] > 3 ? att[bass] - 4 : 0;         // (a thin pulse: a little louder)
     } else if (natt < 15) {
         const int np = r[6] & 31;
         reg = np < 11 ? 4 : np < 22 ? 5 : 6;            // (the console's three rates: 7, 3.5 and 1.7 kHz)
