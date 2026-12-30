@@ -12,7 +12,7 @@
 #include "cpc.h"
 
 #define CONSOLE_HZ 3579545u
-#define LEVELS     520.0f               // the DAC's levels for the AY's three voices at full, added up and a third of it
+#define LEVELS     1700.0f              // the DAC's levels for the AY's three voices at full (tools/loudness.sh: as loud as a cartridge)
 #define DIGI_WRITES 24                  // volume writes in a frame that mean samples
 
 static aycart_t cart;
