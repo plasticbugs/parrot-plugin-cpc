@@ -69,6 +69,7 @@ static uint32_t find_rom(const char *const *names, uint32_t size) {
     for (unsigned d = 0; d < sizeof DIRS / sizeof *DIRS; d++)
         for (int i = 0; names[i]; i++) {
             fs_file_t f;
+            cvf_task(time_us_32());
             snprintf(path, sizeof path, "%s%s", DIRS[d], names[i]);
             if (fs_find(&fs, path, &f) != FS_OK) continue;
             if (size && f.size != size && f.size != size + 128) continue;   // (with an AMSDOS header, some have 128 bytes more)
@@ -117,18 +118,22 @@ bool store_roms(bool m6128, uint8_t *os, store_roms_t *r) {
     if (!r->os || !r->basic) {
         const uint32_t n = find_rom(m6128 ? ZIP6 : ZIP4, 0);
         swzip_entry_t e;
-        for (int i = 0; n && swzip_entry(AT_FILE, n, i, &e); i++)
+        for (int i = 0; n && swzip_entry(AT_FILE, n, i, &e); i++) {
+            cvf_task(time_us_32());
             if (e.usize == 0x8000 && swzip_read(&e, AT_DISK(1))) {
                 memcpy(os, AT_DISK(1), 0x4000);
                 memcpy(basic, AT_DISK(1) + 0x4000, 0x4000);
                 r->os = r->basic = true;
             }
+        }
     }
     if (!r->dos) {
         const uint32_t n = find_rom(ZIPD, 0);
         swzip_entry_t e;
-        for (int i = 0; n && swzip_entry(AT_FILE, n, i, &e); i++)
+        for (int i = 0; n && swzip_entry(AT_FILE, n, i, &e); i++) {
+            cvf_task(time_us_32());
             if (e.usize == 0x4000 && swzip_read(&e, dos)) r->dos = true;
+        }
     }
     return r->os && r->basic && r->dos;
 }
@@ -393,7 +398,7 @@ bool store_scan(void) {
         state = stem && fs_dir_open_path(&fs, &dir, store_folder[0] ? store_folder : "/") == FS_OK ? 1 : 2;
         return state == 2;
     }
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < 4; k++) {
         fs_file_t f;
         if (fs_dir_next(&fs, &dir, &f) != 1) {
             state = 2;

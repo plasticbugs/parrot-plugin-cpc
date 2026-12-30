@@ -62,7 +62,7 @@ static uint32_t page_shown;             // the page version the console has
 static void note(const char *s) { cvf_note(s); }
 
 // ---- the picture -----------------------------------------------------------------------------
-static const char KB_HELP[] = "FIRE: PRESS  #: DONE  0-9: ASSIGN";
+static const char KB_HELP[] = "FIRE PRESSES  # DONE  0-9 KEEPS";
 static uint8_t held_keys[10];           // (the CPC's, for the keyboard's picture)
 
 static CPC_HOT void on_band(int r, const uint8_t *px) {
@@ -285,10 +285,14 @@ static void keyboard_step(void) {
 
 // ---- the pages ---------------------------------------------------------------------------------
 static const char *disk_name(int i) {   // the part of its name that says which it is
+    static char s[20];
     const char *n = store_set[i].name;
     const char *p = strstr(n, "(Dis");
     if (!p) p = strstr(n, "(Side");
-    return p && store_nset > 1 ? p : n;
+    snprintf(s, sizeof s, "%.18s", p && store_nset > 1 ? p : n);
+    char *const e = strrchr(s, '.');
+    if (e && (strlen(e) == 4)) *e = 0;
+    return s;
 }
 
 enum { M_GO, M_KEYS, M_DISK, M_DISKB, M_FILE, M_VIEW, M_MOVE, M_SOUND, M_STICK, M_MACHINE, M_RESTART, M_N };
