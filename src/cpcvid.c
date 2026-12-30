@@ -86,7 +86,7 @@ static struct {
     uint8_t row;                        // bands given
     uint8_t nb;                         // lines in the band being made
     int16_t drawn;                      // the view's lines done
-    bool pair;                          // the last line waits to be made one with the next
+    bool single;                        // this line has pixels one wide (not mode 0's, two)
     // what the CRTC showed: this frame's box and the last one's
     int16_t bx0, bx1, by0, by1;
     int16_t last[4];
@@ -109,8 +109,8 @@ static uint32_t tab2[2][16];            // half a mode 2 byte's four, close up; 
 static uint8_t pens0[256][2];           // a byte's pens in mode 0
 static uint8_t pens1[256];              // in mode 1: the pens in it, a bit each
 static uint32_t line[2 * 48 + 2];       // a line, 8 pixels a character
-static uint8_t out[4][256];             // the last lines made, 256 wide: a ring
-static uint8_t band[8][256];
+static uint8_t out[4][256] __attribute__((aligned(4)));     // the last lines made, 256 wide: a ring
+static uint8_t band[8][256] __attribute__((aligned(4)));
 
 #ifdef CPC_HOST_PICTURE
 uint8_t cpcvid_host[HOST_H][HOST_W];
@@ -230,6 +230,7 @@ static CPC_HOT void draw(int to) {
     if (x >= to) return;
     v.seg = (int16_t)to;
     if (v.pens_new || v.tab_mode != cpc.mode) colours();
+    if (cpc.mode == 1 || cpc.mode == 2) v.single = true;
     const uint32_t bc = v.map[cpc.ink[16]] * 0x01010101u;
     // the CRTC's character at the view's left: it counts from this line's start
     const int c0 = v.x0 - (int)(int64_t)(cpc.line_t - cpc.hs_t);
@@ -285,22 +286,45 @@ static CPC_HOT void draw(int to) {
 }
 
 // line[] as 256 pixels
-static CPC_HOT void squeeze(uint8_t *o) {
+static CPC_HOT void squeeze(uint8_t *out256) {
+    if (v.wc == 32 || v.wc == 16) {
+        memcpy(out256, line, 256);
+        return;
+    }
+    if (!v.single && v.wc == 40) {      // 5 to 4, of mode 0's double pixels: the same picks, known beforehand
+        const uint32_t *w = line;
+        uint32_t *o = (uint32_t *)(void *)out256;
+        for (int i = 0; i < 16; i++, w += 5, o += 4) {
+            o[0] = (w[0] & 0xFFFFFF) | w[1] << 24;
+            o[1] = (w[1] >> 8 & 0xFFFF) | w[2] << 16;
+            o[2] = w[2] >> 16 | (w[3] & 0xFF) << 16 | (w[3] & 0xFF0000) << 8;
+            o[3] = w[3] >> 24 | (w[4] & 0xFF) << 8 | (w[4] & 0xFFFF0000);
+        }
+        return;
+    }
+    if (!v.single) {                    // 3 to 2
+        const uint32_t *w = line;
+        uint32_t *o = (uint32_t *)(void *)out256;
+        for (int i = 0; i < 32; i++, w += 3, o += 2) {
+            o[0] = (w[0] & 0xFFFFFF) | w[1] << 24;
+            o[1] = w[1] >> 16 | (w[2] & 0xFF) << 16 | (w[2] & 0xFF000000);
+        }
+        return;
+    }
     const uint8_t *s = (const uint8_t *)line;
+    uint8_t *o = out256;
     if (v.wc == 40) {                   // 5 to 4: the 2nd and 3rd become one
         for (int i = 0; i < 64; i++, s += 5, o += 4) {
             o[0] = s[0];
-            o[1] = cvscale_pick(s[1], s[2], s[0], s[3]);
+            o[1] = s[1] == s[2] ? s[1] : cvscale_pick(s[1], s[2], s[0], s[3]);
             o[2] = s[3];
             o[3] = s[4];
         }
-    } else if (v.wc == 48) {            // 3 to 2
+    } else {                            // 3 to 2
         for (int i = 0; i < 128; i++, s += 3, o += 2) {
             o[0] = s[0];
             o[1] = cvscale_pick(s[1], s[2], s[0], s[3]);
         }
-    } else {
-        memcpy(o, s, 256);
     }
 }
 
@@ -317,17 +341,20 @@ static CPC_HOT void emit(const uint8_t *l) {
     }
 }
 
-// two lines as one: a stroke in either stays
+// two lines as one: a stroke in either stays. cvscale_pick(), four pixels at
+// a time (the colours are below 16, so a difference fits in half a byte).
 static CPC_HOT void merge(const uint8_t *before, const uint8_t *a, const uint8_t *b, const uint8_t *after, uint8_t *o) {
+#define UNLIKE(p, q) ((((p) ^ (q)) + 0x0F0F0F0Fu) & 0x10101010u)
     for (int x = 0; x < 256; x += 4) {
-        uint32_t wa, wb;
-        memcpy(&wa, a + x, 4);
-        memcpy(&wb, b + x, 4);
-        if (wa == wb) {
-            memcpy(o + x, &wa, 4);
-            continue;
+        const uint32_t wa = *(const uint32_t *)(const void *)(a + x), wb = *(const uint32_t *)(const void *)(b + x);
+        uint32_t w = wa;
+        if (wa != wb) {
+            const uint32_t wu = *(const uint32_t *)(const void *)(before + x), wd = *(const uint32_t *)(const void *)(after + x);
+            uint32_t m = UNLIKE(wb, wu) & UNLIKE(wb, wd) & ~(UNLIKE(wa, wu) & UNLIKE(wa, wd));
+            m -= m >> 4;                // (10 to 0F)
+            w = (wa & ~m) | (wb & m);
         }
-        for (int k = x; k < x + 4; k++) o[k] = cvscale_pick(a[k], b[k], before[k], after[k]);
+        *(uint32_t *)(void *)(o + x) = w;
     }
 }
 
@@ -346,7 +373,7 @@ static CPC_HOT void line_done(void) {
         return;
     }
     if (k >= 2 && merged(k - 2)) {
-        static uint8_t m[256];
+        static uint8_t m[256] __attribute__((aligned(4)));
         const int a = k - 2;
         merge(out[(a - 1) & 3], out[a & 3], out[(a + 1) & 3], out[k & 3], m);
         emit(m);
@@ -412,6 +439,7 @@ CPC_HOT void cpcvid_hsync(void) {
         draw(v.wc);
         v.seg = 0;
         line_done();
+        v.single = false;
     }
     if (v.y < 400) v.y++;
 }

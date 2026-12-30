@@ -487,7 +487,7 @@ static void files_step(void) {
 #define PCM_US   ((uint64_t)ARC_PCM_PERIOD_T * 1000000u * 65536u / ARC_CONSOLE_HZ)
 #define PLAIN_US ((uint64_t)ARC_FRAME_T * 1000000u * 65536u / ARC_CONSOLE_HZ)
 #define TURBO_BUDGET_US 13500
-static uint32_t late_lists, slow;       // lists the CPC ran too long for
+static uint32_t late_lists;             // lists the console took twice
 static uint8_t disk_busy;               // lists in a row the disk has been read in
 
 static void frames_step(void) {         // things done once a frame of the CPC's
@@ -498,9 +498,14 @@ static void frames_step(void) {         // things done once a frame of the CPC's
     }
 }
 
+// Pictures full of colours take longer than a list lasts to make: the lists
+// after one that ran over go without a new one until the time is won back.
+#define LIST_US 15900
+static int32_t behind;
+
 static CPC_HOT void run(uint64_t us16) {
     const uint32_t t0 = time_us_32();
-    cpcvid.want = nescv_wants_picture(&enc);
+    cpcvid.want = behind == 0 && nescv_wants_picture(&enc);
     run_t += us16;
     cpc_run_to(run_t >> 16);
     frames_step();
@@ -520,7 +525,6 @@ static CPC_HOT void run(uint64_t us16) {
     }
     cpcsnd_run();
     cpcsnd_frame();
-    if (time_us_32() - t0 > 16000) slow++;
 }
 
 // ---- the lists ------------------------------------------------------------------------------------
@@ -638,5 +642,8 @@ int main(void) {
         else page_draw();
         len = make_list();
         pending = true;
+        behind += (int32_t)(time_us_32() - now) - LIST_US;
+        if (behind < 0) behind = 0;
+        if (behind > 60000) behind = 60000;
     }
 }
