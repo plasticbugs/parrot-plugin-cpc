@@ -491,7 +491,7 @@ static void files_step(void) {
 #define PCM_US   ((uint64_t)ARC_PCM_PERIOD_T * 1000000u * 65536u / ARC_CONSOLE_HZ)
 #define PLAIN_US ((uint64_t)ARC_FRAME_T * 1000000u * 65536u / ARC_CONSOLE_HZ)
 #define TURBO_BUDGET_US 13500
-static uint32_t late_lists;             // lists the console took twice
+static uint32_t late_lists, run_lists;  // lists the console took twice, and all of them
 static uint8_t disk_busy;               // lists in a row the disk has been read in
 
 static void frames_step(void) {         // things done once a frame of the CPC's
@@ -558,7 +558,14 @@ static size_t make_list(void) {
     return nescv_tv_frame(&enc, psg, n, list);
 }
 
-static void on_exit_save(void) { store_flush(); }
+static void on_exit_save(void) {
+    static char s[48];                  // for the menu's last line: pictures a second, late lists
+    if (run_lists > 300) {
+        snprintf(s, sizeof s, "Amstrad CPC %u/s %uL", (unsigned)((enc.stats.flips + enc.stats.same) * 59 / run_lists), (unsigned)late_lists);
+        note(s);
+    }
+    store_flush();
+}
 
 int main(void) {
     static const cvf_config_t cfg = {gbkernel_bin, GBKERNEL_BIN_LEN, handoff_bin, HANDOFF_BIN_LEN};
@@ -592,7 +599,10 @@ int main(void) {
             continue;
         }
         const uint32_t f = cvf_frames();
-        if (started && seen && f != seen + 1) late_lists++;
+        if (at == AT_RUN) {
+            if (seen && f != seen + 1) late_lists += f - seen - 1;
+            run_lists += f - seen;
+        }
         seen = f;
         if (!started && ++lists > 20) {     // (the first page is on the screen: the card now)
             started = true;
