@@ -53,8 +53,11 @@ bool store_start(void) {
 }
 
 // a whole file into AT_FILE: its size, or 0
+static int open_sav = -1;               // the drive whose .sav is fs's open file
+
 static uint32_t read_file(const fs_file_t *f) {
     if (f->is_dir || !f->size || f->size > FILE_MAX) return 0;
+    open_sav = -1;                      // (fs has one open file: a save after this opens its .sav again)
     if (fs_open(&fs, f) != FS_OK) return 0;
     const uint32_t n = (uint32_t)f->size;
     for (uint32_t k = 0; k * 512 < n; k++) {
@@ -161,7 +164,6 @@ static struct {
     bool changed, failed;
     uint32_t at;                        // the next sector to look at
 } dr[2] = {{.set = -1}, {.set = -1}};
-static int open_sav = -1;               // the drive whose file is open
 
 static uint32_t check(const uint8_t *p, uint32_t n) {
     uint32_t h = 2166136261u;

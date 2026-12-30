@@ -325,9 +325,13 @@ if wanted cpc-card; then
     # yellow, the write goes to Test.sav and the image stays as it was
     python3 -I "$kit/test/rom/mktest.py" "$out/cpccard" || status=1
     card "MS-DOS FAT32:MBRSPUD:cpc" "$out/cpccard/BIOS/cpc6128.rom=/BIOS/cpc6128.rom" "$out/cpccard/BIOS/amsdos.rom=/BIOS/amsdos.rom" "$out/cpccard/CPC/Test.dsk=/CPC/Test.dsk"
-    PC_CARD=$out/card-cpc.cdr PC_OPEN='/CPC/Test.dsk' PC_END=6000 PC_SCRIPT="5500:joy=fire 5700:joy=" \
+    PC_CARD=$out/card-cpc.cdr PC_OPEN='/CPC/Test.dsk' PC_END=14000 PC_SCRIPT="5500:joy=fire 5700:joy= 7000:key=# 7100:key= 7300:joy=up 7400:joy= 7700:joy=fire 7800:joy= 12000:joy=fire 12200:joy=" \
         run cpc-card "$kit/src" $cpc_flags 'note "Amstrad CPC"' '!FAIL' 'back to the menu'
     fsck_card cpc "MS-DOS FAT32" || status=1
+    # START AGAIN between its two writes reads the ROMs again: the second write must still go to Test.sav
+    for r in cpc6128 amsdos; do
+        card_get cpc "/BIOS/$r.rom" "$out/got.rom" && cmp "$out/got.rom" "$out/cpccard/BIOS/$r.rom" || { echo "  FAIL: /BIOS/$r.rom changed on the card"; status=1; }
+    done
     if card_get cpc /CPC/Test.sav "$out/Test.sav" && card_get cpc /CPC/Test.dsk "$out/Test.dsk"; then
         python3 -I "$kit/test/rom/checksav.py" "$out/Test.sav" "$out/Test.dsk" "$out/cpccard/CPC/Test.dsk" || status=1
     else echo "  FAIL: no Test.sav"; status=1; fi
