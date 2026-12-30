@@ -55,16 +55,118 @@ static void shot_tv(const char *path) {
         for (int x = 0; x < 256; x++) fwrite(tms9918_rgb[bands[y][x] & 15], 1, 3, f);
     fclose(f);
 }
+// the text on the screen that's in the CPC's own letters, by the ROM's font
+static void text_out(void) {
+    const int px = cpc.mode == 1 ? 2 : cpc.mode == 2 ? 1 : 4, cols = 80 * cpc.cr[1] / 40 * 8 / (8 * px);
+    const uint16_t base = (uint16_t)((cpc.cr[12] & 0x30) << 10), off = (uint16_t)((cpc.cr[12] << 9 | cpc.cr[13] << 1) & 0x7FF);
+    printf("text ");
+    for (int r = 0; r < 25; r++) {
+        int spaces = 0, any = 0;
+        for (int c = 0; c < cols && c < 80; c++) {
+            uint8_t g[8];
+            int pens[64], first = -1;
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    const int sx = (c * 8 + x) * px;            // in mode 2's pixels
+                    const uint8_t b = cpc.ram[base | y << 11 | ((off + r * cpc.cr[1] * 2 + sx / 8) & 0x7FF)];
+                    const int q = sx % 8;
+                    int pen;
+                    if (px == 1) pen = b >> (7 - q) & 1;
+                    else if (px == 2) pen = (b >> (7 - q / 2) & 1) | (b >> (3 - q / 2) & 1) << 1;
+                    else pen = q < 4 ? (b >> 7 & 1) | (b >> 3 & 1) << 1 | (b >> 5 & 1) << 2 | (b >> 1 & 1) << 3
+                                     : (b >> 6 & 1) | (b >> 2 & 1) << 1 | (b >> 4 & 1) << 2 | (b & 1) << 3;
+                    pens[y * 8 + x] = pen;
+                }
+            first = pens[7];
+            int hit = 0;
+            for (int y = 0; y < 8; y++) {
+                g[y] = 0;
+                for (int x = 0; x < 8; x++) g[y] = (uint8_t)(g[y] << 1 | (pens[y * 8 + x] != first));
+            }
+            for (int ch = 32; ch < 127; ch++)
+                if (!memcmp(rom + 0x3800 + ch * 8, g, 8)) { hit = ch; break; }
+            if (hit > 32) {
+                if (spaces && any) putchar(' ');
+                putchar(hit);
+                spaces = 0;
+                any = 1;
+            } else spaces++;
+        }
+        if (any) putchar('/');
+    }
+    putchar('\n');
+}
 static uint32_t hash(const void *p, size_t n) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) h = (h ^ ((const uint8_t *)p)[i]) * 16777619u;
     return h;
 }
 
+static FILE *iof;
+static double state_us;                // when MAME's state was
+static void on_out(uint16_t port, uint8_t v) { fprintf(iof, "%.2f %04X %02X\n", (double)cpc_now() + (state_us ? state_us - 100000 : 0), port, v); }
+
+// A state of MAME's (the work folder's trace.lua), taken as an interrupt's
+// first instruction is fetched: the CRTC's place is worked out from that,
+// k interrupts after the vertical sync's.
+static void state_load(const char *path, int k, int j) {
+    long n;
+    uint8_t *p = load(path, &n), *q = p;
+#define W(x) (x = (uint16_t)(q[0] | q[1] << 8), q += 2)
+    uint16_t v[72];
+    for (int i = 0; i < 70; i++) W(v[i]);
+    uint16_t w[9];
+    memcpy(w, p + 2 * 70, 18);
+    q = p + 2 * 79;
+    memcpy(&state_us, q, 8);
+    q += 8;
+    memcpy(ram, q, (size_t)n - 166 > sizeof ram ? sizeof ram : (size_t)n - 166);
+    cpcz80_t *z = &cpc.z;
+    z->af.w = v[0]; z->bc.w = v[1]; z->de.w = v[2]; z->hl.w = v[3]; z->ix.w = v[4]; z->iy.w = v[5]; z->sp.w = v[6]; z->pc.w = v[7];
+    z->af2.w = v[8]; z->bc2.w = v[9]; z->de2.w = v[10]; z->hl2.w = v[11]; z->wz.w = v[12];
+    z->i = (uint8_t)v[13]; z->r = (uint8_t)(v[14] - 1); z->r7 = v[14] & 128; z->im = (uint8_t)v[15];
+    z->iff1 = z->iff2 = z->halt = 0;
+    z->pc.w = 0x38;
+    for (int i = 0; i < 17; i++) cpc.ink[i] = cpc_hw27[v[19 + i] & 31];
+    for (int i = 0; i < 18; i++) cpc.cr[i] = (uint8_t)v[36 + i];
+    for (int i = 0; i < 16; i++) {
+        cpc.ay.regs[i] = (uint8_t)v[54 + i];
+        if (i < 14 && i != 13) ay8910_write(&cpc.ay, 0, i, (uint8_t)v[54 + i]);
+    }
+    cpc.pen = (uint8_t)w[0]; cpc.cr_sel = (uint8_t)w[1]; cpc.rmr = (uint8_t)w[2]; cpc.mode = cpc.rmr & 3; cpc.rom_sel = (uint8_t)w[3]; cpc.ram_cfg = (uint8_t)w[4];
+    cpc.pa = (uint8_t)w[5]; cpc.pc = (uint8_t)w[6]; cpc.pctl = (uint8_t)w[7]; cpc.ay.latch = (uint8_t)w[8] & 15; cpc.ay.active = 1;
+    cpc_banks();
+    // the line: k * 52 + 2 syncs after the vertical sync's line began
+    const int rl = cpc.cr[9] + 1, rows = cpc.cr[4] + 1;
+    int line = cpc.cr[7] * rl + 1 + k * 52, row = line / rl;
+    if (cpc.cr[7] * rl + 1 + k * 52 >= rows * rl + cpc.cr[5]) line -= rows * rl + cpc.cr[5], row = line / rl;
+    cpc.vcc = (uint8_t)row;
+    cpc.vlc = (uint8_t)(line % rl);
+    cpc.vde = cpc.vcc < cpc.cr[6];
+    cpc.vs_done = cpc.vcc == cpc.cr[7];
+    cpc.vs = k == 0 ? (uint8_t)((cpc.cr[3] >> 4 ? cpc.cr[3] >> 4 : 16) - 1) : 0;
+    cpc.ma_row = (uint16_t)(((cpc.cr[12] << 8 | cpc.cr[13]) + (cpc.vde ? cpc.vcc * cpc.cr[1] : 0)) & 0x3FFF);
+    cpc.gac = 0;
+    cpc.vs_wait = 0;
+    cpc.t = 100000;
+    cpc.ay.tick = cpc.t >> 3;
+    cpc_events();
+    cpc.line_t = cpc.t - 4 - (uint64_t)j - cpc.hs_at;
+    cpc.hs_t = cpc.line_t + cpc.hs_at;
+    cpc.phase = 1;
+    cpcz80_set_irq(z, 0);
+}
+
+#ifdef CPCZ80_TRACE                      // (a work build: every instruction, with its time)
+FILE *ztf;
+double zt_now(void);
+double zt_now(void) { return (double)cpc_now() + (state_us ? state_us - 100000 : 0); }
+#endif
+
 static void usage(void) {
     fprintf(stderr, "host -roms DIR [-6128] [-dsk FILE] [-b FILE] [-type TEXT] [-auto] [-title NAME] [-list]\n"
                     "     [-key NAME:FROM:TO]... [-frames N] [-shot N]... [-every N] [-out PREFIX] [-wav FILE]\n"
-                    "     [-ramdump N] [-close] [-pan X,Y] [-log]\n");
+                    "     [-ramdump N] [-close] [-pan X,Y] [-log] [-text] [-iolog FILE]\n");
     exit(2);
 }
 
@@ -81,7 +183,9 @@ static int key_named(const char *n) {
 
 int main(int argc, char **argv) {
     const char *roms = NULL, *dsk = NULL, *dskb = NULL, *type = NULL, *out = "shot", *title = "", *wav = NULL;
-    bool m6128 = false, autorun = false, list = false, log = false;
+    const char *state = NULL, *keyfile = NULL;
+    int sk = 0, sj = 0;
+    bool m6128 = false, autorun = false, list = false, log = false, text = false;
     int frames = 500, every = 0, ramdump = -1, nkey = 0, nshot = 0;
     static struct { int k, from, to; } keys[256];
     static int shots[256];
@@ -91,6 +195,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-auto")) autorun = true;
         else if (!strcmp(a, "-list")) list = true;
         else if (!strcmp(a, "-log")) log = true;
+        else if (!strcmp(a, "-text")) text = true;
         else if (!strcmp(a, "-close")) cpcvid.view = VIEW_CLOSE;
         else if (!b) usage();
         else {
@@ -102,6 +207,13 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "-title")) title = b;
             else if (!strcmp(a, "-out")) out = b;
             else if (!strcmp(a, "-wav")) wav = b;
+#ifdef CPCZ80_TRACE
+            else if (!strcmp(a, "-ztrace")) ztf = fopen(b, "w");
+#endif
+            else if (!strcmp(a, "-state")) state = b;
+            else if (!strcmp(a, "-keyfile")) keyfile = b;
+            else if (!strcmp(a, "-phase")) sscanf(b, "%d,%d", &sk, &sj);
+            else if (!strcmp(a, "-iolog")) iof = fopen(b, "w");
             else if (!strcmp(a, "-frames")) frames = atoi(b);
             else if (!strcmp(a, "-every")) every = atoi(b);
             else if (!strcmp(a, "-ramdump")) ramdump = atoi(b);
@@ -163,18 +275,36 @@ int main(int argc, char **argv) {
         }
     } else if (autorun) dsk_command(&dir, 0, cmd, sizeof cmd);
     if (cmd[0]) typist_start(cmd, 50);
+    if (iof) cpc_host_out = on_out;
     FILE *wf = wav ? fopen(wav, "wb") : NULL;
     uint32_t wn = 0;
     if (wf) fseek(wf, 44, SEEK_SET);
     uint32_t last_hash = 0, changes = 0, was_pc = 0;
     (void)was_pc;
+    if (state) state_load(state, sk, sj);
+    const uint64_t t0 = cpc.t;
+    static struct { double t; int k, d; } kt[8192];     // MAME's keys, by time
+    int nk = 0, kn = 0;
+    if (keyfile) {
+        FILE *f = fopen(keyfile, "r");
+        while (f && nk < 8192 && fscanf(f, "%lf %d %d", &kt[nk].t, &kt[nk].k, &kt[nk].d) == 3) nk++;
+        if (f) fclose(f);
+        while (kn < nk && kt[kn].t < state_us) cpc_key(kt[kn].k, kt[kn].d), kn++;
+    }
     for (int fr = 0; fr < frames; fr++) {
         typist_frame();
         for (int k = 0; k < nkey; k++) {
             if (fr == keys[k].from) cpc_key(keys[k].k, true);
             if (fr == keys[k].to) cpc_key(keys[k].k, false);
         }
-        cpc_run_to((uint64_t)(fr + 1) * 19968);
+        const uint64_t to = t0 + (uint64_t)(fr + 1) * 19968;
+        while (kn < nk && kt[kn].t - state_us + (double)t0 < (double)to) {
+            const double t = kt[kn].t - state_us + (double)t0;
+            if (t > (double)cpc.t) cpc_run_to((uint64_t)t);
+            cpc_key(kt[kn].k, kt[kn].d);
+            kn++;
+        }
+        cpc_run_to(to);
         cpcsnd_run();
         cpcsnd_frame();
         int16_t s[256];
@@ -208,6 +338,7 @@ int main(int argc, char **argv) {
         fwrite(h, 4, 11, wf);
         fclose(wf);
     }
+    if (text) text_out();
     printf("end pc %04X sp %04X iff %d halt %d changes %u reads %u writes %u pictures %u ram %08X cmd %s\n", cpc.z.pc.w, cpc.z.sp.w, cpc.z.iff1, cpc.z.halt,
            changes, fdc_reads, fdc_disk[0].writes, pictures, hash(ram, 0x10000), cmd[0] ? strtok(cmd, "\n") : "-");
     return 0;

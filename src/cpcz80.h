@@ -25,6 +25,8 @@ struct cpcz80 {
     uint8_t q;                          // 0 if the last instruction set the flags, 0x28 if not (SCF, CCF)
     uint8_t attn;                       // (cpcz80_run's: something to look at before the next instruction)
     uint8_t irq, nmi_line, nmi, stop;
+    uint8_t edge;                       // the last run ended on an instruction's end exactly,
+    uint16_t from;                      // the one here
 
     // The memory, 16K at a time: where each quarter is read and written. The
     // two differ where a ROM lies over the RAM (a write goes to the RAM).

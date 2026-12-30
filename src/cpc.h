@@ -94,3 +94,7 @@ static inline uint64_t cpc_now(void) { return cpc.t + (uint64_t)cpc.z.at; }
 
 // The gate array's 32 colour codes as the firmware's 27
 extern const uint8_t cpc_hw27[32];
+
+#ifdef CPC_HOST_PICTURE                 // the tests' look at every OUT
+extern void (*cpc_host_out)(uint16_t port, uint8_t v);
+#endif

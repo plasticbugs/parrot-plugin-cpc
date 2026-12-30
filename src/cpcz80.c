@@ -45,7 +45,7 @@ static uint8_t SZ[256], SZP[256], SZHV_INC[256], SZHV_DEC[256];
 // ---- memory and I/O ---------------------------------------------------------------------------
 static NOINLINE HOT uint8_t in_port(cpcz80_t *z, uint16_t port) { return z->in(z, port); }
 static NOINLINE HOT void out_port(cpcz80_t *z, uint16_t port, uint8_t v) { z->out(z, port, v); }
-static ALWAYS uint8_t rd(cpcz80_t *z, uint16_t a) { return z->rb[a >> 14][a & 0x3FFF]; }
+static ALWAYS uint8_t rd(const cpcz80_t *z, uint16_t a) { return z->rb[a >> 14][a & 0x3FFF]; }
 static ALWAYS void wr(cpcz80_t *z, uint16_t a, uint8_t v) { z->wb[a >> 14][a & 0x3FFF] = v; }
 
 static ALWAYS uint16_t rd16(cpcz80_t *z, uint16_t a) { return (uint16_t)(rd(z, a) | rd(z, (uint16_t)(a + 1)) << 8); }
@@ -665,6 +665,45 @@ static NOINLINE HOT int prefixed(cpcz80_t *z, uint8_t op) {
     return exec_any(z, op, px, xy) + extra;
 }
 
+// The Z80 looks at INT as an instruction's last clock begins. When that is a
+// memory access's (3 clocks of the microsecond's 4) or an internal step's,
+// the gate array's hold comes after it, so an interrupt raised at the very
+// end of the microsecond waits for one more instruction. Here: did the
+// last one end so?
+static bool short_end(const cpcz80_t *z) {
+    const int op = rd(z, z->from), b = rd(z, (uint16_t)(z->from + 1));
+    const bool on = PC == (uint16_t)(z->from + (op == 0x10 || op == 0x18 || (op & 0xE7) == 0x20 ? 2 : 1));   // (a jump or return not taken)
+    switch (op) {
+    case 0xCB: return (b & 7) == 6 && (b & 0xC0) != 0x40;
+    case 0xED:
+        if (b >= 0x40 && b < 0x80) return (b & 7) == 2 || (b & 7) == 3 || (b & 7) == 5 || (b & 7) == 7;
+        return b >= 0xA0 && b != 0xA1 && b != 0xA9 && b != 0xA3 && b != 0xAB;
+    case 0xDD: case 0xFD:
+        if (b == 0xCB) return (rd(z, (uint16_t)(z->from + 3)) & 0xC0) != 0x40;
+        return b != 0xE9;
+    case 0x10: case 0x18: case 0x20: case 0x28: case 0x30: case 0x38: return on;
+    case 0xD3: case 0xDB: case 0xE9: case 0xEB: case 0xF3: case 0xFB: case 0xD9: return false;
+    default: break;
+    }
+    if (op < 0x40) {
+        const int c = op & 7;
+        return c == 1 || c == 2 || c == 3 || c == 6 || (op & 0x3E) == 0x34;
+    }
+    if (op < 0xC0) return (op & 7) == 6 || (op & 0xF8) == 0x70;
+    return true;                            // the pushes, pops, jumps, calls, returns, ALU with a number
+}
+
+// Did the last instruction end on an internal step, 3 clocks before the
+// microsecond's end? The acknowledge follows at once, and gains that one.
+static bool early_end(const cpcz80_t *z) {
+    const int op = rd(z, z->from), b = rd(z, (uint16_t)(z->from + 1));
+    if ((op & 0xC7) == 0xC0) return PC == (uint16_t)(z->from + 1);  // RET cc, not taken
+    if (op == 0xE3) return true;                                    // EX (SP),HL
+    if (op != 0xED) return false;
+    return b == 0x47 || b == 0x4F || b == 0x57 || b == 0x5F || b == 0xA0 || b == 0xA8 || ((b == 0xB0 || b == 0xB8) && PC != z->from) ||
+           ((b == 0xB1 || b == 0xB9 || b == 0xB3 || b == 0xBB) && PC == z->from);
+}
+
 // an NMI or interrupt to take now: its cycles, or 0
 static NOINLINE HOT int take_int(cpcz80_t *z) {
     if (z->nmi) {
@@ -682,24 +721,25 @@ static NOINLINE HOT int take_int(cpcz80_t *z) {
         z->halt = 0;
         z->iff1 = z->iff2 = 0;
         z->r++;
+        const bool gain = early_end(z);
         const uint8_t v = z->ack(z);
         int cyc = 1;
         if (z->im == 2) {                   // a CALL to the vector at I * 256 + the byte
             push(z, PC);
             PC = rd16(z, (uint16_t)(z->i << 8 | v));
-            cyc = 7;
+            cyc = 6;
         } else if (z->im == 1 || (v & 0xC7) == 0xC7) {      // RST 38h, or IM 0's RST
             push(z, PC);
             PC = z->im == 1 ? 0x38 : v & 0x38;
-            cyc = 5;
+            cyc = 4;
         } else if (v == 0xFB) {             // IM 0's EI
             z->iff1 = z->iff2 = 1;
             z->ei = 1;
             z->attn = 1;
-            cyc = 2;
+            cyc = 6;
         }                                   // (IM 0's anything else: nothing, as MAME's)
         WZ = PC;
-        return cyc;
+        return cyc - gain;
     }
     return 0;
 }
@@ -737,10 +777,12 @@ HOT int cpcz80_run(cpcz80_t *z, int cycles) {
 #ifdef CPCZ80_TRACE
         CPCZ80_TRACE(z, done);              // (a test's: before each instruction, with the time so far)
 #endif
+        z->from = PC;
         const uint8_t op = fetch(z);
         z->r++;
         done += exec(z, op);
     }
+    z->edge = done == cycles && !z->halt;
     z->total += (uint64_t)done;
     return done;
 }
@@ -748,6 +790,7 @@ HOT int cpcz80_run(cpcz80_t *z, int cycles) {
 int cpcz80_step(cpcz80_t *z) { return cpcz80_run(z, 1); }
 
 void cpcz80_set_irq(cpcz80_t *z, int state) {
+    if (state && !z->irq && z->edge && short_end(z)) z->ei = 1;     // (as after an EI: one more first)
     z->irq = state != 0;
     z->attn = 1;
 }

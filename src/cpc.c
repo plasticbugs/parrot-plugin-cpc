@@ -11,6 +11,9 @@
 #include "fdc.h"
 
 cpc_t cpc;
+#ifdef CPC_HOST_PICTURE
+void (*cpc_host_out)(uint16_t port, uint8_t v);
+#endif
 
 const uint8_t cpc_hw27[32] = {13, 13, 19, 25, 1, 7, 10, 16, 7, 25, 24, 26, 6, 8, 15, 17,
                               1, 19, 18, 20, 0, 2, 9, 11, 4, 22, 21, 23, 3, 5, 12, 14};
@@ -228,6 +231,9 @@ static CPC_HOT uint8_t port_in(cpcz80_t *z, uint16_t a) {
 
 static CPC_HOT void port_out(cpcz80_t *z, uint16_t a, uint8_t v) {
     z->at += 3;                                                 // (the write comes near the instruction's end)
+#ifdef CPC_HOST_PICTURE
+    if (cpc_host_out) cpc_host_out(a, v);
+#endif
     if ((a & 0xC000) == 0x4000) ga_w(v);
     if (!(a & 0x4000)) {
         if (!(a & 0x0300)) cpc.cr_sel = v & 31;
