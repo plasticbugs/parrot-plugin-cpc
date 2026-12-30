@@ -24,8 +24,8 @@ add_executable(amstrad_cpc src/main.c src/pages.c src/store.c src/sna.c src/typi
                lib/arcade/arclist.c lib/arcade/arcdac.c ${FW}/sdk/swzip.c)
 target_include_directories(amstrad_cpc PRIVATE src lib lib/ay8910)
 # the picture's encoder: lists with samples, keys compared a word at a time,
-# and a smaller memory of rows (68K in all, not 92K)
-target_compile_definitions(amstrad_cpc PRIVATE NESCV_PCM NESCV_FAST_KEYS NESCV_MEMO_BITS=10)
+# and a smaller memory of rows (76K in all, not 92K)
+target_compile_definitions(amstrad_cpc PRIVATE NESCV_PCM NESCV_FAST_KEYS NESCV_MEMO_BITS=11)
 target_compile_options(amstrad_cpc PRIVATE -Wall -Wextra)
 # RAM is short (the CPC has 128K of its own): the files that needn't be fast are built small
 set_source_files_properties(src/main.c src/pages.c src/store.c src/sna.c src/typist.c src/fdc.c src/dsk.c src/cpcsnd.c
