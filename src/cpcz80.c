@@ -617,6 +617,7 @@ static HOT int ed(cpcz80_t *z) {
             const uint8_t v = rd(z, HL);
             B--;
             WZ = dec ? BC - 1 : BC + 1;
+            z->at += 2;                         // (5 microseconds, the write in its last)
             out_port(z, BC, v);
             HL = dec ? HL - 1 : HL + 1;
             block_io(z, v, (unsigned)L + v, rep, &cyc);
@@ -700,7 +701,7 @@ static bool short_end(const cpcz80_t *z) {
 static bool early_end(const cpcz80_t *z) {
     const int op = rd(z, z->from), b = rd(z, (uint16_t)(z->from + 1));
     if ((op & 0xC7) == 0xC0) return PC == (uint16_t)(z->from + 1);  // RET cc, not taken
-    if (op == 0xE3) return true;                                    // EX (SP),HL
+    if (op == 0xE3 || ((op == 0xDD || op == 0xFD) && b == 0xE3)) return true;     // EX (SP),HL, IX or IY
     if (op != 0xED) return false;
     if (b >= 0x40 && b < 0x80 && (b & 7) < 2) return true;          // IN r,(C) and OUT (C),r
     return b == 0x47 || b == 0x4F || b == 0x57 || b == 0x5F || b == 0xA0 || b == 0xA8 || ((b == 0xB0 || b == 0xB8) && PC != z->from) ||

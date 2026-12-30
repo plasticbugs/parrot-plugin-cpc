@@ -147,7 +147,6 @@ static void state_load(const char *path, int k, int j) {
     z->af2.w = v[8]; z->bc2.w = v[9]; z->de2.w = v[10]; z->hl2.w = v[11]; z->wz.w = v[12];
     z->i = (uint8_t)v[13]; z->r = (uint8_t)v[14]; z->r7 = v[14] & 128; z->im = (uint8_t)v[15];
     z->iff1 = z->iff2 = z->halt = 0;
-    z->pc.w = 0x38;
     for (int i = 0; i < 17; i++) cpc.ink[i] = cpc_hw27[v[19 + i] & 31];
     for (int i = 0; i < 18; i++) cpc.cr[i] = (uint8_t)v[36 + i];
     for (int i = 0; i < 16; i++) {
@@ -172,7 +171,7 @@ static void state_load(const char *path, int k, int j) {
     cpc.t = 100000;
     cpc.ay.tick = cpc.t >> 3;
     cpc_events();
-    cpc.line_t = cpc.t - 4 - (uint64_t)j - cpc.hs_at - (cpc.cr[3] & 15);
+    cpc.line_t = cpc.t - (z->im == 2 ? 6 : 4) - (uint64_t)j - cpc.hs_at - (cpc.cr[3] & 15);
     cpc.hs_t = cpc.line_t + cpc.hs_at;
     cpc.phase = 1;
     cpc.int_at = ~(uint64_t)0;
