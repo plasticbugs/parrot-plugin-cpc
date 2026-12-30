@@ -331,6 +331,15 @@ if wanted cpc-card; then
     if card_get cpc /CPC/Test.sav "$out/Test.sav" && card_get cpc /CPC/Test.dsk "$out/Test.dsk"; then
         python3 -I "$kit/test/rom/checksav.py" "$out/Test.sav" "$out/Test.dsk" "$out/cpccard/CPC/Test.dsk" || status=1
     else echo "  FAIL: no Test.sav"; status=1; fi
+    # the same disk zipped, in the plugin's folder. The cart's menu only
+    # shows files whose ending is in OPENS, so .zip must be there
+    grep -q 'OPENS[^)]* \.dsk[^)]* \.zip' "$kit/CMakeLists.txt" || { echo "  FAIL: OPENS needs .dsk and .zip"; status=1; }
+    card "MS-DOS FAT32:MBRSPUD:cpczip" "$out/cpccard/BIOS/cpc6128.rom=/BIOS/cpc6128.rom" "$out/cpccard/BIOS/amsdos.rom=/BIOS/amsdos.rom" "$out/cpccard/Amstrad CPC/Zipped (1985).zip=/Amstrad CPC/Zipped (1985).zip"
+    PC_CARD=$out/card-cpczip.cdr PC_OPEN='/Amstrad CPC/Zipped (1985).zip' PC_END=6000 PC_SCRIPT="5500:joy=fire 5700:joy=" \
+        run cpc-zip "$kit/src" $cpc_flags 'note "Amstrad CPC"' '!FAIL' 'back to the menu'
+    if card_get cpczip "/Amstrad CPC/Zipped (1985).sav" "$out/Zipped.sav"; then
+        python3 -I "$kit/test/rom/checksav.py" "$out/Zipped.sav" "$out/cpccard/CPC/Test.dsk" "$out/cpccard/CPC/Test.dsk" || status=1
+    else echo "  FAIL: the zipped disk didn't start (no .sav)"; status=1; fi
 fi
 if wanted cpc-usb; then
     # A keyboard and a pad: the menu (F12), the close-up, the keys on the screen

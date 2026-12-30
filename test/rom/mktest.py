@@ -4,7 +4,7 @@
 # program is testrom.bin, from testrom.asm beside this) and a disk image of
 # two tracks with one file in its directory in FOLDER/CPC/Test.dsk. None of
 # it is Amstrad's.
-import os, sys
+import os, sys, zipfile
 
 here, out = os.path.dirname(os.path.abspath(__file__)), sys.argv[1]
 os.makedirs(out + "/BIOS", exist_ok=True)
@@ -28,3 +28,7 @@ for t in range(2):
     for s in order:
         d += directory if t == 0 and s == 0xC1 else b"\xe5" * 512
 open(out + "/CPC/Test.dsk", "wb").write(d)
+# and zipped, as most people's games are, in the plugin's folder
+os.makedirs(out + "/Amstrad CPC", exist_ok=True)
+with zipfile.ZipFile(out + "/Amstrad CPC/Zipped (1985).zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr(zipfile.ZipInfo("Zipped (1985).dsk"), d, zipfile.ZIP_DEFLATED)
