@@ -316,6 +316,9 @@ cpc_flags="--define NESCV_PCM --define NESCV_FAST_KEYS --define NESCV_MEMO_BITS=
 if wanted cpc; then
     PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2=" \
         run cpc "$kit/src" $cpc_flags 'note "Amstrad CPC: ROMs missing"' 'back to the menu'
+    # the disk controller alone: the ways of loading AMSDOS doesn't use
+    ${CC:-cc} -std=gnu11 -O1 -I"$kit/src" -I"$kit/lib" -I"$kit/lib/ay8910" "$kit/test/fdctest.c" "$kit/src/fdc.c" "$kit/src/dsk.c" \
+        -o "$out/fdctest" && "$out/fdctest" || status=1
 fi
 if wanted cpc-card; then
     # The test ROM reads a sector of the disk and writes one: its box turns

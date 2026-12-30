@@ -30,7 +30,7 @@ static struct {
     uint64_t ready_t;                   // when the next byte (or the result) comes
     dsk_sector_t sec;                   // the sector under the head
     uint32_t len, at, copy;             // its bytes to move, how many have been
-    uint8_t st0, st1, st2, r;
+    uint8_t st0, st1, st2, r, turn;     // (turn: Read Track's sectors so far)
     uint8_t fmt[4], nfmt, fmt_n;
     uint32_t weak;                      // which copy of a weak sector comes next
     uint64_t last_t;
@@ -114,8 +114,8 @@ static void find(uint64_t t) {
     for (int i = 0; i < n; i++) {
         dsk_sector_t s;
         dsk_sector(d, track(), side(), i, &s);
-        if (op == 0x02) {                                       // read a track: the first after the index
-            if (i == 0) best = 0, best_t = until(t, place(0));
+        if (op == 0x02) {                                       // read a track: all of them from the index, any ID
+            if (i == f.turn % n) best = i, best_t = until(t, place(i));
             continue;
         }
         if (s.r != f.r || s.n != f.cmd[5] || s.h != f.cmd[3]) continue;
@@ -135,7 +135,7 @@ static void find(uint64_t t) {
         return;
     }
     dsk_sector(d, track(), side(), best, &f.sec);
-    if ((f.sec.st1 & 0x20) && !(f.sec.st2 & 0x20)) {            // the ID itself reads wrong
+    if (op != 0x02 && (f.sec.st1 & 0x20) && !(f.sec.st2 & 0x20)) {            // the ID itself reads wrong
         f.st2 |= f.sec.st2 & 0x40;
         fail(0x20, 0, best_t + 10 * BYTE_US);
         return;
@@ -168,6 +168,13 @@ static void find(uint64_t t) {
 static void sector_done(uint64_t t) {
     const uint8_t op = f.cmd[0] & 31;
     t += 2 * BYTE_US;                                           // its checksum
+    if (op == 0x02) {                                           // (a bad one doesn't stop it, the count does)
+        f.st1 |= f.sec.st1 & 0x20;
+        f.st2 |= f.sec.st2 & 0x20;
+        if (++f.turn == f.cmd[6]) fail(0x80, 0, t);
+        else find(t);
+        return;
+    }
     if (op == 0x05 || op == 0x09) {
         uint8_t *e = NULL;                                      // the image's note of it: good again, deleted or not
         dsk_t *d = disk();
@@ -197,7 +204,6 @@ static void sector_done(uint64_t t) {
         return;
     }
     f.r++;
-    if (op == 0x02) f.cmd[4] = f.r;
     find(t);
 }
 
@@ -272,6 +278,7 @@ static void run(void) {
     }
     case 0x02: case 0x05: case 0x06: case 0x09: case 0x0C: case 0x11: case 0x19: case 0x1D:
         f.r = f.cmd[4];
+        f.turn = 0;
         f.sec = (dsk_sector_t){f.cmd[2], f.cmd[3], f.cmd[4], f.cmd[5], 0, 0, 0, 0};
         if (!ready(us)) {
             f.st0 |= 0x08;
