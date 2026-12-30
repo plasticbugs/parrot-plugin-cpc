@@ -6,7 +6,12 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _MSC_VER                            // (the simulator on Windows)
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#else
 #include <strings.h>
+#endif
 
 #include "pico/stdlib.h"
 
