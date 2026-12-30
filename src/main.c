@@ -39,8 +39,12 @@
 // ---- the big things ------------------------------------------------------------------------
 static nescv_t enc;                     // the console's picture
 static uint8_t ram[0x20000];            // the CPC's
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
 static uint8_t *const os_rom = gbkernel_bin;
 _Static_assert(sizeof gbkernel_bin >= 0x4000, "the OS ROM's place");
+#else
+static uint8_t os_rom[0x4000];          // (the models' kernel is a small one)
+#endif
 static store_roms_t roms;
 static dsk_dir_t dir;                   // the disk's files
 static arc_dac_t dac;
