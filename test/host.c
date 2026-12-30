@@ -104,6 +104,23 @@ static uint32_t hash(const void *p, size_t n) {
 
 static FILE *iof;
 static double state_us;                // when MAME's state was
+// -iocmp: MAME's OUTs beside ours, one by one: how many agree in order, and
+// how often the time between them moved
+static struct { float dt; uint16_t port; uint8_t v; } *mo;
+static int mn, mi, slips;
+static bool cmp_over;
+static double first_off;
+static void on_cmp(uint16_t port, uint8_t v) {
+    if (cmp_over || mi >= mn) return;
+    if (mo[mi].port != port || mo[mi].v != v) {
+        cmp_over = true;
+        return;
+    }
+    const double off = (double)cpc_now() - (double)mo[mi].dt;
+    if (mi && (off - first_off > 0.5 || off - first_off < -0.5)) slips++;
+    first_off = off;
+    mi++;
+}
 static void on_out(uint16_t port, uint8_t v) { fprintf(iof, "%.2f %04X %02X\n", (double)cpc_now() + (state_us ? state_us - 100000 : 0), port, v); }
 
 // A state of MAME's (the work folder's trace.lua), taken as an interrupt's
@@ -124,7 +141,7 @@ static void state_load(const char *path, int k, int j) {
     cpcz80_t *z = &cpc.z;
     z->af.w = v[0]; z->bc.w = v[1]; z->de.w = v[2]; z->hl.w = v[3]; z->ix.w = v[4]; z->iy.w = v[5]; z->sp.w = v[6]; z->pc.w = v[7];
     z->af2.w = v[8]; z->bc2.w = v[9]; z->de2.w = v[10]; z->hl2.w = v[11]; z->wz.w = v[12];
-    z->i = (uint8_t)v[13]; z->r = (uint8_t)(v[14] - 1); z->r7 = v[14] & 128; z->im = (uint8_t)v[15];
+    z->i = (uint8_t)v[13]; z->r = (uint8_t)v[14]; z->r7 = v[14] & 128; z->im = (uint8_t)v[15];
     z->iff1 = z->iff2 = z->halt = 0;
     z->pc.w = 0x38;
     for (int i = 0; i < 17; i++) cpc.ink[i] = cpc_hw27[v[19 + i] & 31];
@@ -172,7 +189,7 @@ static void usage(void) {
 
 static int key_named(const char *n) {
     static const struct { const char *n; int k; } T[] = {
-        {"up", K_JUP}, {"down", K_JDOWN}, {"left", K_JLEFT}, {"right", K_JRIGHT}, {"fire", K_JFIRE1}, {"fire2", K_JFIRE2},
+        {"up", K_JUP}, {"down", K_JDOWN}, {"left", K_JLEFT}, {"right", K_JRIGHT}, {"fire", K_JFIRE}, {"fire2", K_JFIREB},
         {"space", K_SPACE}, {"enter", K_RETURN}, {"cup", K_UP}, {"cdown", K_DOWN}, {"cleft", K_LEFT}, {"cright", K_RIGHT},
         {"copy", K_COPY}, {"esc", K_ESC}, {"ctrl", K_CTRL}, {"shift", K_SHIFT}, {"tab", K_TAB}, {"f1", K_F1}, {"f0", K_F0}};
     for (unsigned i = 0; i < sizeof T / sizeof *T; i++)
@@ -183,7 +200,7 @@ static int key_named(const char *n) {
 
 int main(int argc, char **argv) {
     const char *roms = NULL, *dsk = NULL, *dskb = NULL, *type = NULL, *out = "shot", *title = "", *wav = NULL;
-    const char *state = NULL, *keyfile = NULL;
+    const char *state = NULL, *keyfile = NULL, *iocmp = NULL;
     int sk = 0, sj = 0;
     bool m6128 = false, autorun = false, list = false, log = false, text = false;
     int frames = 500, every = 0, ramdump = -1, nkey = 0, nshot = 0;
@@ -213,6 +230,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "-state")) state = b;
             else if (!strcmp(a, "-keyfile")) keyfile = b;
             else if (!strcmp(a, "-phase")) sscanf(b, "%d,%d", &sk, &sj);
+            else if (!strcmp(a, "-iocmp")) iocmp = b;
             else if (!strcmp(a, "-iolog")) iof = fopen(b, "w");
             else if (!strcmp(a, "-frames")) frames = atoi(b);
             else if (!strcmp(a, "-every")) every = atoi(b);
@@ -276,6 +294,20 @@ int main(int argc, char **argv) {
     } else if (autorun) dsk_command(&dir, 0, cmd, sizeof cmd);
     if (cmd[0]) typist_start(cmd, 50);
     if (iof) cpc_host_out = on_out;
+    if (iocmp) {
+        FILE *f = fopen(iocmp, "r");
+        mo = malloc(sizeof *mo * 4000000);
+        double t, t1 = 0;
+        unsigned pt, v;
+        while (f && mn < 4000000 && fscanf(f, "%lf %x %x", &t, &pt, &v) == 3) {
+            if (!mn) t1 = t;
+            mo[mn].dt = (float)(t - t1);
+            mo[mn].port = (uint16_t)pt;
+            mo[mn++].v = (uint8_t)v;
+        }
+        cpc_host_out = on_cmp;
+        cpcvid_host_on = false;
+    }
     FILE *wf = wav ? fopen(wav, "wb") : NULL;
     uint32_t wn = 0;
     if (wf) fseek(wf, 44, SEEK_SET);
@@ -291,7 +323,7 @@ int main(int argc, char **argv) {
         if (f) fclose(f);
         while (kn < nk && kt[kn].t < state_us) cpc_key(kt[kn].k, kt[kn].d), kn++;
     }
-    for (int fr = 0; fr < frames; fr++) {
+    for (int fr = 0; fr < frames && !cmp_over; fr++) {
         typist_frame();
         for (int k = 0; k < nkey; k++) {
             if (fr == keys[k].from) cpc_key(keys[k].k, true);
@@ -338,6 +370,7 @@ int main(int argc, char **argv) {
         fwrite(h, 4, 11, wf);
         fclose(wf);
     }
+    if (iocmp) printf("cmp %d %d %d\n", mi, slips, mn);
     if (text) text_out();
     printf("end pc %04X sp %04X iff %d halt %d changes %u reads %u writes %u pictures %u ram %08X cmd %s\n", cpc.z.pc.w, cpc.z.sp.w, cpc.z.iff1, cpc.z.halt,
            changes, fdc_reads, fdc_disk[0].writes, pictures, hash(ram, 0x10000), cmd[0] ? strtok(cmd, "\n") : "-");

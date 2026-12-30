@@ -17,8 +17,21 @@ set(BUILD_EPOCH 1798588800)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(amstrad_cpc src/main.c)
-parrotcart_frames(amstrad_cpc CONTROLLER2)   # a whole picture every TV frame: the frame kernel,
+set(FW ${CMAKE_CURRENT_LIST_DIR}/sdk/firmware/revc)
+add_executable(amstrad_cpc src/main.c src/pages.c src/store.c src/sna.c src/typist.c
+               src/cpc.c src/cpcz80.c src/cpcvid.c src/cpcsnd.c src/fdc.c src/dsk.c
+               lib/ay8910/ay8910.c lib/ay2sn/ay2sn.c lib/nescv/nescv.c
+               lib/arcade/arclist.c lib/arcade/arcdac.c ${FW}/sdk/swzip.c)
+target_include_directories(amstrad_cpc PRIVATE src lib lib/ay8910)
+# the picture's encoder: lists with samples, keys compared a word at a time,
+# and a smaller memory of rows (68K in all, not 92K)
+target_compile_definitions(amstrad_cpc PRIVATE NESCV_PCM NESCV_FAST_KEYS NESCV_MEMO_BITS=10)
+target_compile_options(amstrad_cpc PRIVATE -Wall -Wextra)
+# RAM is short (the CPC has 128K of its own): the files that needn't be fast are built small
+set_source_files_properties(src/main.c src/pages.c src/store.c src/sna.c src/typist.c src/fdc.c src/dsk.c src/cpcsnd.c
+    lib/ay2sn/ay2sn.c ${FW}/sdk/swzip.c ${FW}/sdplayer/fsro.c PROPERTIES COMPILE_OPTIONS "-Os")
+set_source_files_properties(src/cpcz80.c src/cpc.c lib/ay8910/ay8910.c PROPERTIES COMPILE_OPTIONS "-O2")
+parrotcart_frames(amstrad_cpc CONTROLLER2 BACK_TO_BACK)     # the frame kernel, for lists back to back (the samples),
                                   # reading the console's controller 2 too (cvf_input2)
 
 # The features (docs/features.md). Each one links its code, sets up the

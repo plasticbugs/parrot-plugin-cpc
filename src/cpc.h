@@ -35,10 +35,11 @@ enum {
     K_6 = 48, K_5, K_R, K_T, K_G, K_F, K_B, K_V,
     K_4 = 56, K_3, K_E, K_W, K_S, K_D, K_C, K_X,
     K_1 = 64, K_2, K_ESC, K_Q, K_TAB, K_A, K_CAPS, K_Z,
-    K_JUP = 72, K_JDOWN, K_JLEFT, K_JRIGHT, K_JFIRE2, K_JFIRE1, K_JFIRE3, K_DEL,
+    K_JUP = 72, K_JDOWN, K_JLEFT, K_JRIGHT, K_JFIRE, K_JFIREB, K_JFIREC, K_DEL,
 };
 // joystick 1 (player 2) is wired across row 6: 6 5 R T G F
-enum { K_J2UP = K_6, K_J2DOWN = K_5, K_J2LEFT = K_R, K_J2RIGHT = K_T, K_J2FIRE2 = K_G, K_J2FIRE1 = K_F };
+// (fire is the button of a one-button stick)
+enum { K_J2UP = K_6, K_J2DOWN = K_5, K_J2LEFT = K_R, K_J2RIGHT = K_T, K_J2FIRE = K_G, K_J2FIREB = K_F };
 
 typedef struct {
     cpcz80_t z;

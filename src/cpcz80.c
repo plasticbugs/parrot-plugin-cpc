@@ -700,6 +700,7 @@ static bool early_end(const cpcz80_t *z) {
     if ((op & 0xC7) == 0xC0) return PC == (uint16_t)(z->from + 1);  // RET cc, not taken
     if (op == 0xE3) return true;                                    // EX (SP),HL
     if (op != 0xED) return false;
+    if (b >= 0x40 && b < 0x80 && (b & 7) < 2) return true;          // IN r,(C) and OUT (C),r
     return b == 0x47 || b == 0x4F || b == 0x57 || b == 0x5F || b == 0xA0 || b == 0xA8 || ((b == 0xB0 || b == 0xB8) && PC != z->from) ||
            ((b == 0xB1 || b == 0xB9 || b == 0xB3 || b == 0xBB) && PC == z->from);
 }
