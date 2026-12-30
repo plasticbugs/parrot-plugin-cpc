@@ -36,8 +36,17 @@ int dsk_sectors(const dsk_t *d, int track, int side) {
     if (!d->data || track < 0 || track >= d->tracks || side >= d->sides) return 0;
     const uint32_t at = d->at[track][side];
     if (!at) return 0;
-    const int n = d->data[at + 0x15];
-    return n > 29 ? 29 : n;             // (as many as fit in the block)
+    int n = d->data[at + 0x15];
+    if (n > 29) n = 29;                 // (as many as fit in the block)
+    // some images have two turns of a track: more than a track holds, its
+    // second half's sectors the first's again
+    const uint8_t *e = d->data + at + 0x18;
+    if (n >= 4 && !(n & 1) && !memcmp(e, e + 4 * n, 4u * n)) {
+        uint32_t sum = 0;
+        for (int k = 0; k < n; k++) sum += 62 + (128u << (e[8 * k + 3] > 5 ? 5 : e[8 * k + 3]));
+        if (sum > 6300) n /= 2;
+    }
+    return n;
 }
 
 bool dsk_sector(const dsk_t *d, int track, int side, int i, dsk_sector_t *s) {

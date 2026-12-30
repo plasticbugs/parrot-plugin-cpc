@@ -232,7 +232,9 @@ static void seek(int us, int to, uint64_t t) {
     int steps = to > from ? to - from : from - to;
     const bool rdy = ready(us);
     if (!rdy) steps = 0;
-    f.seek_t[us] = t + 100 + (uint64_t)steps * (16u - f.srt) * 2000u;
+    // some loaders ask again and again until it's there: the head goes on, it doesn't start over
+    if ((f.seek_done & 1 << us) && t < f.seek_t[us] && !steps && rdy) return;
+    f.seek_t[us] = t + 10 + (uint64_t)steps * (16u - f.srt) * 2000u;
     f.seek_done |= (uint8_t)(1 << us);
     f.seek_st0[us] = (uint8_t)((rdy ? 0x20 : us < 2 ? 0x48 : 0x60 | 0x10) | (f.cmd[1] & 7));
     f.pcn[us] = (uint8_t)to;
