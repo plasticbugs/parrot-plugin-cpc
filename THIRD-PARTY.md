@@ -39,6 +39,8 @@ their original licenses:
 | `tools/licenses/GPL-2.0.txt`, `GPL-3.0.txt`, `LGPL-2.1.txt` | the GNU licenses, as the [Free Software Foundation](https://www.gnu.org/licenses/) publishes them | verbatim copies, as each text allows |
 | `tools/licenses/Apache-2.0.txt` | the Apache License 2.0, as the [Apache Software Foundation](https://www.apache.org/licenses/) publishes it | verbatim copy |
 
+This plugin's Z80, `src/cpcz80.c`, started as the template's `lib/z80lite/` (MIT, the Parrot Cart contributors), with the CPC's instruction times and banked memory added. Its picture encoder is `lib/nescv/` (LGPL 2.1), and its sound chip is `lib/ay8910/` (BSD 3-Clause, MAME) and `lib/ay2sn/` (MIT).
+
 A plugin built with one of `lib/`'s MAME cores contains MAME's code, so
 credit MAME and the core's copyright holders in its README. A plugin
 built with `lib/nescv/` contains LGPL code: credit it, and link to the

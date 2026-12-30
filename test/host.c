@@ -150,8 +150,8 @@ static void state_load(const char *path, int k, int j) {
     for (int i = 0; i < 17; i++) cpc.ink[i] = cpc_hw27[v[19 + i] & 31];
     for (int i = 0; i < 18; i++) cpc.cr[i] = (uint8_t)v[36 + i];
     for (int i = 0; i < 16; i++) {
+        if (i < 13) ay8910_write(&cpc.ay, 0, i, (uint8_t)v[54 + i]);
         cpc.ay.regs[i] = (uint8_t)v[54 + i];
-        if (i < 14 && i != 13) ay8910_write(&cpc.ay, 0, i, (uint8_t)v[54 + i]);
     }
     cpc.pen = (uint8_t)w[0]; cpc.cr_sel = (uint8_t)w[1]; cpc.rmr = (uint8_t)w[2]; cpc.mode = cpc.rmr & 3; cpc.rom_sel = (uint8_t)w[3]; cpc.ram_cfg = (uint8_t)w[4];
     cpc.pa = (uint8_t)w[5]; cpc.pc = (uint8_t)w[6]; cpc.pctl = (uint8_t)w[7]; cpc.ay.latch = (uint8_t)w[8] & 15; cpc.ay.active = 1;
