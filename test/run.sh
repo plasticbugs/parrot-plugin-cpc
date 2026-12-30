@@ -309,31 +309,32 @@ b2b_fails() {
 # pattern that starts with ! must not show ('!psg.* F0').
 # card() puts files of yours on a card image too, FILE=/PATH:
 #   card "MS-DOS FAT32:MBRSPUD:fat32" "$out/game.rom=/GAMES/GAME.ROM"
+# The defines are CMakeLists.txt's. No game, ROM or anything else of
+# Amstrad's is here: test/rom has a ROM of our own, with its built copy, and
+# makes a card with it and a small disk image.
+cpc_flags="--define NESCV_PCM --define NESCV_FAST_KEYS --define NESCV_MEMO_BITS=11"
 if wanted cpc; then
     PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2=" \
-        run cpc "$kit/src" 'back to the menu'
-fi
-if wanted cpc-usb; then
-    PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2700:mods=02 2750:keydown=1E 2800:keyup=1E 2850:mods=0 2900:keydown=0C 2950:keyup=0C 3000:keydown=2A 3050:keyup=2A 3800:snap=usb" \
-        run cpc-usb "$kit/src" 'usb: the port is a host' 'back to the menu'
+        run cpc "$kit/src" $cpc_flags 'note "Amstrad CPC: ROMs missing"' 'back to the menu'
 fi
 if wanted cpc-card; then
-    # The save src/main.c writes as it comes: next to the file it opened, 512 bytes,
-    # SAVE_MAGIC then a run count at byte 8, and its exit function's last
-    # write on the way back. When your plugin saves something else, change
-    # save= and magic=, or check your own file in place of the last line.
-    save='/A first file.sav' magic=CPC____1
-    PC_END=1500 run cpc-nocard "$kit/src" 'back to the menu'
-    card "MS-DOS FAT32:MBRSPUD:fat32"
-    for n in 1 2; do
-        PC_CARD=$out/card-fat32.cdr PC_OPEN='/A first file.txt' PC_END=2500 run "cpc-card-$n" "$kit/src" 'back to the menu' "on_exit's function"
-    done
-    card_check fat32 "MS-DOS FAT32" 2 "$save" "$magic"
+    # The test ROM reads a sector of the disk and writes one: its box turns
+    # yellow, the write goes to Test.sav and the image stays as it was
+    python3 -I "$kit/test/rom/mktest.py" "$out/cpccard" || status=1
+    card "MS-DOS FAT32:MBRSPUD:cpc" "$out/cpccard/BIOS/cpc6128.rom=/BIOS/cpc6128.rom" "$out/cpccard/BIOS/amsdos.rom=/BIOS/amsdos.rom" "$out/cpccard/CPC/Test.dsk=/CPC/Test.dsk"
+    PC_CARD=$out/card-cpc.cdr PC_OPEN='/CPC/Test.dsk' PC_END=6000 PC_SCRIPT="5500:joy=fire 5700:joy=" \
+        run cpc-card "$kit/src" $cpc_flags 'note "Amstrad CPC"' '!FAIL' 'back to the menu'
+    fsck_card cpc "MS-DOS FAT32" || status=1
+    if card_get cpc /CPC/Test.sav "$out/Test.sav" && card_get cpc /CPC/Test.dsk "$out/Test.dsk"; then
+        python3 -I "$kit/test/rom/checksav.py" "$out/Test.sav" "$out/Test.dsk" "$out/cpccard/CPC/Test.dsk" || status=1
+    else echo "  FAIL: no Test.sav"; status=1; fi
 fi
-if wanted cpc-open; then
-    card "MS-DOS FAT32:MBRSPUD:fat32"
-    PC_CARD=$out/card-fat32.cdr PC_OPEN="/A first file.txt" PC_END=2500 \
-        run cpc-open "$kit/src" 'back to the menu'
+if wanted cpc-usb; then
+    # A keyboard and a pad: the menu (F12), the close-up, the keys on the screen
+    python3 -I "$kit/test/rom/mktest.py" "$out/cpccard" || status=1
+    card "MS-DOS FAT32:MBRSPUD:cpc" "$out/cpccard/BIOS/cpc6128.rom=/BIOS/cpc6128.rom" "$out/cpccard/BIOS/amsdos.rom=/BIOS/amsdos.rom" "$out/cpccard/CPC/Test.dsk=/CPC/Test.dsk"
+    PC_CARD=$out/card-cpc.cdr PC_OPEN='/CPC/Test.dsk' PC_END=6000 PC_SCRIPT="2000:pad=south+l 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2800:pad= 3000:keydown=45 3050:keyup=45 3200:joy=down 3250:joy= 3400:joy=fire 3450:joy= 4000:joy=right+fire 4200:joy= 5000:key=5 5100:key=" \
+        run cpc-usb "$kit/src" $cpc_flags 'usb: the port is a host' 'back to the menu'
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)

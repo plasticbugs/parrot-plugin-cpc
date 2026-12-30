@@ -141,34 +141,19 @@ tree() {
 # add what your plugin's log must show, as grep -E patterns:
 # its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C'). A
 # pattern that starts with ! must not show ('!psg.* F0').
+cpc_flags="--define NESCV_PCM --define NESCV_FAST_KEYS --define NESCV_MEMO_BITS=11"
 if wanted cpc; then
-    run cpc "$kit/src" --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2="
-    expect 'back to the menu'
+    run cpc "$kit/src" $cpc_flags --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2="
+    expect 'note "Amstrad CPC: ROMs missing"' 'back to the menu'
 fi
-if wanted cpc-usb; then
-    run cpc-usb "$kit/src" --ms 4000 --script "2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2700:mods=02 2750:keydown=1E 2800:keyup=1E 2850:mods=0 2900:keydown=0C 2950:keyup=0C 3000:keydown=2A 3050:keyup=2A 3800:snap=usb"
-    expect 'usb: the port is a host' 'back to the menu'
-fi
-if wanted cpc-card; then
-    # The save src/main.c writes as it comes: next to the file it opened, 512 bytes,
-    # SAVE_MAGIC then a run count at byte 8, and its exit function's last
-    # write on the way back. When your plugin saves something else, change
-    # save= and magic=, or check your own file in place of the last line.
-    save='/A first file.sav' magic=CPC____1
-    run cpc-nocard "$kit/src" --ms 1500
-    expect 'back to the menu'
-    tree "$out/card"
-    for n in 1 2; do
-        run "cpc-card-folder-$n" "$kit/src" --card "$out/card" --open '/A first file.txt' --ms 2500
-        expect 'back to the menu' "on_exit's function"
-    done
-    save_check "$out/card$save" "$magic" 2
-fi
-if wanted cpc-open; then
-    tree "$out/card"
-    run cpc-open-folder "$kit/src" --card "$out/card" --open "/A first file.txt" --ms 2500
-    expect 'back to the menu'
-    same_as cpc-open picture
+if wanted cpc-card; then            # (test/run.sh's cpc-card, from a folder)
+    rm -rf "$out/cpccard"
+    "$py" -I "$kit/test/rom/mktest.py" "$out/cpccard" || fail "mktest.py"
+    cp "$out/cpccard/CPC/Test.dsk" "$out/Test.dsk"
+    run cpc-card-folder "$kit/src" $cpc_flags --card "$out/cpccard" --open '/CPC/Test.dsk' --ms 6000 --script "5500:joy=fire 5700:joy="
+    expect 'note "Amstrad CPC"' 'back to the menu'
+    same_as cpc-card picture
+    "$py" -I "$kit/test/rom/checksav.py" "$out/cpccard/CPC/Test.sav" "$out/cpccard/CPC/Test.dsk" "$out/Test.dsk" || fail "the disk's changes"
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
