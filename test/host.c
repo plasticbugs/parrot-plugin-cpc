@@ -14,6 +14,7 @@
 #include "cpcvid.h"
 #include "fdc.h"
 #include "tms9918_rgb.h"
+#include "sna.h"
 #include "typist.h"
 
 static uint8_t ram[0x20000], rom[0x8000], ados[0x4000], bands[192][256];
@@ -187,7 +188,7 @@ double zt_now(void) { return (double)cpc_now() + (state_us ? state_us - 100000 :
 static void usage(void) {
     fprintf(stderr, "host -roms DIR [-6128] [-dsk FILE] [-b FILE] [-type TEXT] [-auto] [-title NAME] [-list]\n"
                     "     [-key NAME:FROM:TO]... [-frames N] [-shot N]... [-every N] [-out PREFIX] [-wav FILE]\n"
-                    "     [-ramdump N] [-close] [-pan X,Y] [-log] [-text] [-iolog FILE]\n");
+                    "     [-ramdump N] [-close] [-pan X,Y] [-log] [-text] [-iolog FILE] [-sna FILE]\n");
     exit(2);
 }
 
@@ -205,6 +206,7 @@ static int key_named(const char *n) {
 int main(int argc, char **argv) {
     const char *roms = NULL, *dsk = NULL, *dskb = NULL, *type = NULL, *out = "shot", *title = "", *wav = NULL;
     const char *state = NULL, *keyfile = NULL, *iocmp = NULL;
+    const char *snaf = NULL;
     int sk = 0, sj = 0;
     bool m6128 = false, autorun = false, list = false, log = false, text = false;
     int frames = 500, every = 0, ramdump = -1, nkey = 0, nshot = 0;
@@ -233,6 +235,7 @@ int main(int argc, char **argv) {
 #endif
             else if (!strcmp(a, "-state")) state = b;
             else if (!strcmp(a, "-keyfile")) keyfile = b;
+            else if (!strcmp(a, "-sna")) snaf = b;
             else if (!strcmp(a, "-phase")) sscanf(b, "%d,%d", &sk, &sj);
             else if (!strcmp(a, "-iocmp")) iocmp = b;
             else if (!strcmp(a, "-iolog")) iof = fopen(b, "w");
@@ -317,6 +320,13 @@ int main(int argc, char **argv) {
     if (wf) fseek(wf, 44, SEEK_SET);
     uint32_t last_hash = 0, changes = 0, was_pc = 0;
     (void)was_pc;
+    if (snaf) {
+        long n;
+        uint8_t *d = load(snaf, &n);
+        bool m = m6128;
+        if (!sna_ok(d, (uint32_t)n, &m) || m != m6128) { printf("not a snapshot for this machine\n"); return 3; }
+        sna_load(d, (uint32_t)n);
+    }
     if (state) state_load(state, sk, sj);
     const uint64_t t0 = cpc.t;
     static struct { double t; int k, d; } kt[8192];     // MAME's keys, by time
