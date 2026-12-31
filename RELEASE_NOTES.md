@@ -1,8 +1,7 @@
-Please update from 0.1.0. It could damage a file on your card.
+Going back to the cart's menu is quick again on a Collectorvision Phoenix. It took about 30 seconds.
 
-- In 0.1.0, if a game saved to its disk, you chose START AGAIN in the menu, and the game saved again, that save could go into the last ROM file the plugin had read, usually `amsdos.rom` in `/BIOS`. It goes in the game's save file now.
-- If you've used START AGAIN with a game that saves, copy your ROM files to `/BIOS` again.
+Nothing else has changed since 0.1.1.
 
-Nothing else has changed.
+If you still have 0.1.0, please update. It could damage a ROM file in `/BIOS` when a game saved after START AGAIN. If you used START AGAIN with a game that saves, copy your ROM files to `/BIOS` again.
 
-Source: https://github.com/plasticbugs/parrot-plugin-cpc/tree/v0.1.1
+Source: https://github.com/plasticbugs/parrot-plugin-cpc/tree/v0.1.2
